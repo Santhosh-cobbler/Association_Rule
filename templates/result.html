@@ -1,0 +1,296 @@
+{% extends "base.html" %}
+{% block title %}Results — {{ filename }}{% endblock %}
+{% block content %}
+
+<section class="result-hero">
+  <a href="{{ url_for('index') }}" class="back-link">← Back</a>
+  <div class="result-meta">
+    <span class="chip">{{ filename }}</span>
+    <span class="chip">Support: {{ min_sup }}</span>
+    <span class="chip">Confidence: {{ min_conf }}</span>
+  </div>
+  <h1 class="result-title">Analysis <span class="accent">#{{ analysis_id }}</span></h1>
+</section>
+
+<!-- KPI CARDS -->
+<section class="kpi-row">
+  <div class="kpi-card">
+    <div class="kpi-val">{{ n_trans }}</div>
+    <div class="kpi-label">Transactions</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-val">{{ n_items }}</div>
+    <div class="kpi-label">Unique Items</div>
+  </div>
+  <div class="kpi-card">
+    <div class="kpi-val">{{ n_freq }}</div>
+    <div class="kpi-label">Frequent Itemsets</div>
+  </div>
+  <div class="kpi-card kpi-accent">
+    <div class="kpi-val">{{ n_rules }}</div>
+    <div class="kpi-label">Association Rules</div>
+  </div>
+</section>
+
+<!-- CHARTS ROW -->
+<section class="charts-row">
+
+  <!-- ① Top individual items by raw frequency -->
+  <div class="chart-card">
+    <h2 class="chart-title">
+      Top Items <span class="chart-sub">by transaction frequency</span>
+    </h2>
+    <div class="bar-chart">
+      {% if item_freq %}
+        {% for f in item_freq %}
+          {# pct = percentage of max count, scaled to 100 for bar width #}
+          {% set pct = ((f.count / max_count) * 100) | round(1) %}
+          <div class="bar-row">
+            <div class="bar-label">{{ f.item }}</div>
+            <div class="bar-track">
+              <div class="bar-fill" style="width: {{ pct }}%"></div>
+            </div>
+            <div class="bar-val">{{ f.count }}</div>
+          </div>
+        {% endfor %}
+      {% else %}
+        <p class="no-data">No item frequency data available.</p>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- ② Top frequent itemsets by support -->
+  <div class="chart-card">
+    <h2 class="chart-title">
+      Top Frequent Itemsets <span class="chart-sub">by support</span>
+    </h2>
+    <div class="bar-chart">
+      {% if freq %}
+        {% for f in freq[:10] %}
+          {# scale support (0–1) to a bar width: multiply by 100, cap at 100 #}
+          {% set raw_w = (f.support * 100 * 2) | round(1) %}
+          {% set bar_w = [raw_w, 100] | min %}
+          <div class="bar-row">
+            <div class="bar-label">{{ f.itemset }}</div>
+            <div class="bar-track">
+              <div class="bar-fill" style="width: {{ bar_w }}%"></div>
+            </div>
+            <div class="bar-val">{{ (f.support * 100) | round(1) }}%</div>
+          </div>
+        {% endfor %}
+      {% else %}
+        <p class="no-data">No frequent itemsets found. Try lowering the support threshold.</p>
+      {% endif %}
+    </div>
+  </div>
+
+</section>
+
+<!-- ③ Rules quality bubble chart (CSS-positioned bubbles) -->
+<section class="charts-row">
+  <div class="chart-card chart-card-wide">
+    <h2 class="chart-title">
+      Rules Quality <span class="chart-sub">confidence vs lift — bubble size = support</span>
+    </h2>
+
+    {% if rules %}
+    <div class="bubble-chart">
+      <div class="bc-axis-y"><span>Confidence ↑</span></div>
+      <div class="bc-area" id="bc-area">
+        <!-- Horizontal grid lines at 25 / 50 / 75 % confidence -->
+        <div class="bc-gridline" style="bottom: 25%"></div>
+        <div class="bc-gridline" style="bottom: 50%"></div>
+        <div class="bc-gridline" style="bottom: 75%"></div>
+
+        {% for r in rules[:30] %}
+          {#
+            X axis → Lift:    we show lift 1–5+; clamp to 0–90% of the area width.
+            Y axis → Conf:    0.0–1.0 maps directly to 0–90% from bottom.
+            Size   → Support: scale to 8–30px diameter.
+          #}
+          {% set cx = [((r.lift - 1) / 4 * 100) | round(1), 90] | min %}
+          {% set cy = [(r.confidence * 100)       | round(1), 90] | min %}
+          {% set sz = [(r.support * 500 + 8)      | round(0), 30] | min %}
+          <div class="bubble"
+               style="left: {{ cx }}%; bottom: {{ cy }}%; width: {{ sz }}px; height: {{ sz }}px;"
+               title="{{ r.antecedents }} → {{ r.consequents }} | conf={{ r.confidence }} lift={{ r.lift }}">
+          </div>
+        {% endfor %}
+
+        <div class="bc-x-label">Lift →</div>
+      </div>
+    </div>
+    {% else %}
+      <p class="no-data">No rules generated. Try lowering the minimum confidence threshold.</p>
+    {% endif %}
+  </div>
+</section>
+
+<!-- ASSOCIATION RULES TABLE -->
+<section class="rules-section">
+  <div class="section-head-row">
+    <h2 class="section-title">Association Rules</h2>
+    {% if rules %}
+      <a href="{{ url_for('export_csv', aid=analysis_id) }}" class="btn-view">⬇ Download CSV</a>
+    {% endif %}
+  </div>
+
+  {% if rules %}
+  <div class="rules-table-wrap">
+    <table class="rules-table" id="rules-table">
+      <thead>
+        <tr>
+          <th>Antecedent (IF)</th>
+          <th>Consequent (THEN)</th>
+          <th>Support</th>
+          <th>Confidence</th>
+          <th>Lift</th>
+          <th>Strength</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in rules %}
+        <tr>
+          <td class="rule-ant">{{ r.antecedents }}</td>
+          <td class="rule-con">→ {{ r.consequents }}</td>
+          <td class="mono">{{ r.support }}</td>
+
+          <!-- Confidence: mini-bar + value -->
+          <td class="mono">
+            <div class="mini-bar-wrap">
+              <div class="mini-bar" style="width: {{ (r.confidence * 100) | round(0) }}%"></div>
+              <span>{{ r.confidence }}</span>
+            </div>
+          </td>
+
+          <!-- Lift: coloured text — classes defined in style.css -->
+          <td class="mono
+            {% if r.lift >= 2 %}lift-high
+            {% elif r.lift >= 1.5 %}lift-med
+            {% else %}lift-low{% endif %}">
+            {{ r.lift }}
+          </td>
+
+          <!-- Strength badge -->
+          <td>
+            {% set strength_score = r.confidence * r.lift %}
+            {% if strength_score >= 2 %}
+              <span class="badge badge-strong">Strong</span>
+            {% elif strength_score >= 1 %}
+              <span class="badge badge-mod">Moderate</span>
+            {% else %}
+              <span class="badge badge-weak">Weak</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+
+    <!-- Simple JS pagination (shows 15 rows at a time) -->
+    <div class="pagination" id="pagination"></div>
+  </div>
+
+  {% else %}
+    <div class="empty-state">
+      <div class="empty-icon">🔍</div>
+      <p>No rules found. Try lowering the minimum confidence threshold.</p>
+    </div>
+  {% endif %}
+</section>
+
+<!-- FREQUENT ITEMSETS TABLE -->
+<section class="rules-section">
+  <h2 class="section-title">Frequent Itemsets</h2>
+  {% if freq %}
+  <div class="rules-table-wrap">
+    <table class="rules-table">
+      <thead>
+        <tr>
+          <th>Itemset</th>
+          <th>Support</th>
+          <th>Coverage</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for f in freq %}
+          {% set raw_w  = (f.support * 200) | round(1) %}
+          {% set bar_w  = [raw_w, 100] | min %}
+          <tr>
+            <td>{{ f.itemset }}</td>
+            <td class="mono">{{ f.support }}</td>
+            <td>
+              <div class="mini-bar-wrap">
+                <div class="mini-bar" style="width: {{ bar_w }}%"></div>
+                <span>{{ (f.support * 100) | round(1) }}%</span>
+              </div>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+    <div class="empty-state">
+      <div class="empty-icon">📭</div>
+      <p>No frequent itemsets found at the current support threshold.</p>
+    </div>
+  {% endif %}
+</section>
+
+<!-- Pagination script for the rules table -->
+<script>
+(function () {
+  const table = document.getElementById('rules-table');
+  const pgDiv = document.getElementById('pagination');
+  if (!table || !pgDiv) return;
+
+  const ROWS_PER_PAGE = 15;
+  const tbody  = table.querySelector('tbody');
+  const rows   = Array.from(tbody.querySelectorAll('tr'));
+  const total  = rows.length;
+  if (total <= ROWS_PER_PAGE) return;          // no need for pagination
+
+  let currentPage = 0;
+  const pageCount  = Math.ceil(total / ROWS_PER_PAGE);
+
+  function showPage(n) {
+    currentPage = n;
+    rows.forEach((r, i) => {
+      r.style.display = (i >= n * ROWS_PER_PAGE && i < (n + 1) * ROWS_PER_PAGE)
+        ? '' : 'none';
+    });
+    renderButtons();
+  }
+
+  function renderButtons() {
+    pgDiv.innerHTML = '';
+
+    const prev = document.createElement('button');
+    prev.textContent = '← Prev';
+    prev.className   = 'pg-btn';
+    prev.disabled    = (currentPage === 0);
+    prev.onclick     = () => showPage(currentPage - 1);
+    pgDiv.appendChild(prev);
+
+    for (let i = 0; i < pageCount; i++) {
+      const b = document.createElement('button');
+      b.textContent = i + 1;
+      b.className   = 'pg-btn' + (i === currentPage ? ' pg-active' : '');
+      b.onclick     = () => showPage(i);
+      pgDiv.appendChild(b);
+    }
+
+    const next = document.createElement('button');
+    next.textContent = 'Next →';
+    next.className   = 'pg-btn';
+    next.disabled    = (currentPage === pageCount - 1);
+    next.onclick     = () => showPage(currentPage + 1);
+    pgDiv.appendChild(next);
+  }
+
+  showPage(0);
+})();
+</script>
+
+{% endblock %}

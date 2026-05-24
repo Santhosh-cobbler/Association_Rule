@@ -1,0 +1,184 @@
+{% extends "base.html" %}
+{% block title %}MBA Lab — Upload &amp; Analyze{% endblock %}
+{% block content %}
+
+<!-- HERO -->
+<section class="hero">
+  <div class="hero-badge">Data Mining · Apriori Algorithm</div>
+  <h1 class="hero-title">Market Basket<br><span class="accent">Analysis</span></h1>
+  <p class="hero-sub">
+    Discover hidden purchase patterns from your transaction data.<br>
+    Upload a CSV, tune thresholds, get association rules instantly.
+  </p>
+  <div class="hero-chips">
+    <span class="chip">Frequent Itemsets</span>
+    <span class="chip">Association Rules</span>
+    <span class="chip">Support · Confidence · Lift</span>
+  </div>
+</section>
+
+<!-- UPLOAD CARD -->
+<section class="upload-section">
+  <div class="card upload-card">
+    <div class="card-head">
+      <span class="step-no">01</span>
+      <h2>Upload Transaction Data</h2>
+    </div>
+
+    <form id="upload-form" method="POST" action="{{ url_for('analyze') }}" enctype="multipart/form-data">
+
+      <!-- File drop zone -->
+      <div class="dropzone" id="dropzone">
+        <div class="dz-icon">📂</div>
+        <div class="dz-text">
+          <label for="file-input" class="dz-label">Choose CSV file</label>
+          <span id="file-name" class="dz-fname">No file selected</span>
+        </div>
+        <input id="file-input" type="file" name="file" accept=".csv" required class="file-input">
+      </div>
+
+      <!-- Parameters -->
+      <div class="params-grid">
+
+        <div class="param-block">
+          <label for="min_support">Minimum Support</label>
+          <div class="slider-wrap">
+            <input type="range"  id="sup-slider"  min="0.01" max="0.5"  step="0.01" value="0.02" class="slider">
+            <input type="number" id="min_support"  name="min_support"
+                   min="0.01" max="0.5"  step="0.01" value="0.02" class="param-input">
+          </div>
+          <p class="param-hint">Fraction of transactions containing the itemset (0.01 – 0.5)</p>
+        </div>
+
+        <div class="param-block">
+          <label for="min_confidence">Minimum Confidence</label>
+          <div class="slider-wrap">
+            <input type="range"  id="conf-slider"    min="0.1" max="1.0" step="0.05" value="0.3" class="slider">
+            <input type="number" id="min_confidence" name="min_confidence"
+                   min="0.1" max="1.0" step="0.05" value="0.3" class="param-input">
+          </div>
+          <p class="param-hint">Probability that the rule is correct (0.1 – 1.0)</p>
+        </div>
+
+      </div>
+
+      <button type="submit" class="btn-run" id="btn-run">
+        <span id="btn-text">Run Analysis ›</span>
+        <span id="btn-spinner" class="spinner" style="display:none"></span>
+      </button>
+
+    </form>
+
+    <!-- CSV format hint -->
+    <div class="hint-box">
+      <strong>CSV Format:</strong> Each row = one transaction. Items are comma-separated, no header needed.<br>
+      <code>Milk, Bread, Butter</code><br>
+      <code>Beer, Chips, Dip</code><br>
+      <code>Milk, Eggs, Bread</code>
+    </div>
+  </div>
+</section>
+
+<!-- HOW IT WORKS -->
+<section class="how-section">
+  <h2 class="section-title">How It Works</h2>
+  <div class="steps-row">
+    <div class="step-card">
+      <div class="step-num">1</div>
+      <h3>Upload CSV</h3>
+      <p>Your transaction data — each row is a customer's basket of items.</p>
+    </div>
+    <div class="step-arrow">→</div>
+    <div class="step-card">
+      <div class="step-num">2</div>
+      <h3>Apriori Mines</h3>
+      <p>The algorithm scans for item combinations exceeding your support threshold.</p>
+    </div>
+    <div class="step-arrow">→</div>
+    <div class="step-card">
+      <div class="step-num">3</div>
+      <h3>Rules Generated</h3>
+      <p>Association rules like <em>"If A → then B"</em> are ranked by confidence and lift.</p>
+    </div>
+    <div class="step-arrow">→</div>
+    <div class="step-card">
+      <div class="step-num">4</div>
+      <h3>Business Insight</h3>
+      <p>Use results for product placement, recommendations, and cross-selling.</p>
+    </div>
+  </div>
+</section>
+
+<!-- HISTORY — only shown when past analyses exist -->
+{% if analyses %}
+<section class="history-section" id="history">
+  <h2 class="section-title">Past Analyses</h2>
+  <div class="history-table-wrap">
+    <table class="history-table">
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>File</th>
+          <th>Support</th>
+          <th>Confidence</th>
+          <th>Transactions</th>
+          <th>Rules</th>
+          <th>Date</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for a in analyses %}
+        <tr>
+          <td class="mono">{{ a.id }}</td>
+          <td>{{ a.filename }}</td>
+          <td class="mono">{{ a.min_sup }}</td>
+          <td class="mono">{{ a.min_conf }}</td>
+          <td class="mono">{{ a.n_trans }}</td>
+          <td class="mono badge-num">{{ a.n_rules }}</td>
+          <td class="mono text-dim">{{ a.created_at[:16] }}</td>
+          <td class="action-cell">
+            <a href="{{ url_for('history_detail', aid=a.id) }}" class="btn-view">View</a>
+            <a href="{{ url_for('export_csv',     aid=a.id) }}" class="btn-view">CSV</a>
+            <form method="POST" action="{{ url_for('delete_analysis', aid=a.id) }}" style="display:inline">
+              <button type="submit" class="btn-del"
+                      onclick="return confirm('Delete this analysis?')">✕</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+
+<script>
+  /* ── Sync slider ↔ number inputs ── */
+  function syncPair(sliderId, inputId) {
+    const slider = document.getElementById(sliderId);
+    const input  = document.getElementById(inputId);
+    slider.addEventListener('input', () => { input.value  = slider.value; });
+    input.addEventListener('input',  () => { slider.value = input.value;  });
+  }
+  syncPair('sup-slider',  'min_support');
+  syncPair('conf-slider', 'min_confidence');
+
+  /* ── Show chosen file name ── */
+  document.getElementById('file-input').addEventListener('change', function () {
+    const name = this.files[0] ? this.files[0].name : 'No file selected';
+    document.getElementById('file-name').textContent = name;
+  });
+
+  /* ── Loading state on submit ── */
+  document.getElementById('upload-form').addEventListener('submit', function () {
+    const btn     = document.getElementById('btn-run');
+    const txt     = document.getElementById('btn-text');
+    const spinner = document.getElementById('btn-spinner');
+    btn.disabled       = true;
+    txt.textContent    = 'Analyzing…';
+    spinner.style.display = 'inline-block';
+  });
+</script>
+
+{% endblock %}
